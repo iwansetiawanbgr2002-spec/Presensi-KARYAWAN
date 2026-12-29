@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="id"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Presensi Karyawan</title>
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.svg"><meta name="theme-color" content="#0f766e">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+<style>
+:root{--bg:#f5f6f8;--c:#fff;--t:#1b1f24;--m:#667;--p:#0f766e;--b:#dde1e6;--e:#b42318}
+@media(prefers-color-scheme:dark){:root{--bg:#14171a;--c:#1e2327;--t:#eceff1;--m:#9aa5ad;--p:#2dd4bf;--b:#323a40;--e:#f97066}}
+*{box-sizing:border-box}body{margin:0;font:15px system-ui,sans-serif;background:var(--bg);color:var(--t)}
+main{max-width:760px;margin:0 auto;padding:16px}
+.card{background:var(--c);border:1px solid var(--b);border-radius:12px;padding:16px;margin-bottom:12px}
+h1{font-size:20px;margin:0 0 4px}h2{font-size:16px;margin:0 0 10px}
+input,select,button{font:inherit;padding:10px;border-radius:8px;border:1px solid var(--b);background:var(--c);color:var(--t);max-width:100%}
+input,select{width:100%;margin-bottom:8px}
+button{background:var(--p);color:#fff;border:0;cursor:pointer;font-weight:600}
+button.s{background:transparent;color:var(--t);border:1px solid var(--b)}
+button.sm{padding:5px 9px;font-size:13px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.row>*{flex:1}
+.tabs{display:flex;gap:6px;overflow-x:auto;margin-bottom:12px}.tabs button{flex:none}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{padding:6px 4px;text-align:left;border-bottom:1px solid var(--b)}
+.wrap{overflow-x:auto}.m{color:var(--m)}.big{font-size:18px;font-weight:700}
+.tag{display:inline-block;padding:2px 8px;border-radius:99px;background:var(--bg);border:1px solid var(--b);font-size:12px}
+#toast{position:fixed;left:12px;right:12px;bottom:16px;max-width:560px;margin:auto;padding:12px;border-radius:10px;background:var(--t);color:var(--bg);display:none;z-index:9}
+#reader{width:100%;margin-top:10px}
+.qr{text-align:center}.qr svg,.qr img{width:220px;height:220px}
+@media print{body *{visibility:hidden}.qr.pp,.qr.pp *{visibility:visible}.qr.pp{position:absolute;left:0;top:0;width:100%;border:0}.qr.pp .np{display:none}}
+</style></head><body><main id="app"></main><div id="toast"></div>
+<script>
+const URL_='https://ckvodrdrrlangcbkghzp.supabase.co',KEY='sb_publishable_FtDHLf3LqyMDxsn_8gVGbg_9hQ5tLqe';
+const sb=supabase.createClient(URL_,KEY);
+const $=s=>document.querySelector(s),app=$('#app');
+const h=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const today=()=>new Date().toLocaleDateString('sv',{timeZone:'Asia/Jakarta'});
+const jam=t=>t?new Date(t).toLocaleTimeString('id-ID',{timeZone:'Asia/Jakarta',hour:'2-digit',minute:'2-digit'}):'-';
+const dev=(()=>{try{let d=localStorage.getItem('dev');if(!d){d=crypto.randomUUID();localStorage.setItem('dev',d)}return d}catch{return null}})();
+let me=null,tt,rec=/type=recovery/.test(location.hash);
+function toast(t,err){const e=$('#toast');e.textContent=t;e.style.background=err?'var(--e)':'var(--t)';e.style.display='block';clearTimeout(tt);tt=setTimeout(()=>e.style.display='none',5000)}
+const fail=e=>toast(e.message||String(e),true);
+async function q(p){const r=await p;if(r.error)throw r.error;return r.data}
+async function run(f){try{await f()}catch(e){fail(e)}}
+
+async function boot(){
+  const {data:{session}}=await sb.auth.getSession();
+  if(!session)return loginView();
+  if(rec)return pwView(true);
+  me=await q(sb.from('karyawan').select('*').eq('user_id',session.user.id).maybeSingle());
+  if(!me)return claimView(session.user.email);
+  me.peran==='hrd'?hrdView():empView();
+}
+sb.auth.onAuthStateChange(ev=>{if(ev==='PASSWORD_RECOVERY')rec=true;if(ev==='SIGNED_OUT')rec=false;if(rec&&ev!=='SIGNED_OUT')return pwView(true);if(ev==='SIGNED_IN'||ev==='SIGNED_OUT')boot()});
+
+function loginView(){
+  app.innerHTML=`<div class="card"><h1>Presensi Karyawan</h1><p class="m">Masuk atau daftar dengan email.</p>
+  <input id="em" type="email" placeholder="Email" autocomplete="email"><input id="pw" type="password" placeholder="Kata sandi (min. 6 karakter)" autocomplete="current-password">
+  <div class="row"><button id="in">Masuk</button><button id="up" class="s">Daftar</button></div><button id="fg" class="s sm" style="margin-top:10px">Lupa kata sandi?</button></div>`;
+  $('#fg').onclick=()=>run(async()=>{const e=$('#em').value.trim();if(!e)throw new Error('Isi email dulu, lalu tekan Lupa kata sandi');await q(sb.auth.resetPasswordForEmail(e,{redirectTo:location.origin+location.pathname}));toast('Jika email terdaftar, tautan reset sudah dikirim. Cek kotak masuk dan spam.')});
+  $('#in').onclick=()=>run(async()=>{await q(sb.auth.signInWithPassword({email:$('#em').value.trim(),password:$('#pw').value}))});
+  $('#up').onclick=()=>run(async()=>{const d=await q(sb.auth.signUp({email:$('#em').value.trim(),password:$('#pw').value}));if(!d.session)toast('Pendaftaran berhasil. Cek email untuk konfirmasi, lalu masuk.')});
+}
+function claimView(email){
+  app.innerHTML=`<div class="card"><h1>Hubungkan akun</h1><p class="m">Masuk sebagai ${h(email)}. Masukkan NIK yang didaftarkan HRD.</p>
+  <input id="nik" placeholder="NIK"><div class="row"><button id="go">Hubungkan</button><button id="out" class="s">Keluar</button></div></div>`;
+  $('#go').onclick=()=>run(async()=>{await q(sb.rpc('klaim_karyawan',{p_nik:$('#nik').value}));boot()});
+  $('#out').onclick=()=>sb.auth.signOut();
+}
+const hdr=()=>`<div class="card row"><div><h1>${h(me.nama)}</h1><span class="m">${me.peran==='hrd'?'HRD':'Karyawan'} · NIK ${h(me.nik)}</span></div><div style="flex:none;display:flex;gap:6px"><button class="s sm" onclick="pwView()">Ganti sandi</button><button class="s sm" onclick="sb.auth.signOut()">Keluar</button></div></div>`;
+function pwView(isRec){
+  app.innerHTML=`<div class="card"><h1>${isRec?'Buat kata sandi baru':'Ganti kata sandi'}</h1><input id="p1" type="password" placeholder="Kata sandi baru (min. 6 karakter)" autocomplete="new-password"><input id="p2" type="password" placeholder="Ulangi kata sandi baru" autocomplete="new-password"><div class="row"><button id="ok">Simpan</button>${isRec?'':'<button id="bt" class="s">Batal</button>'}</div></div>`;
+  if(!isRec)$('#bt').onclick=()=>boot();
+  $('#ok').onclick=()=>run(async()=>{const a=$('#p1').value;if(a.length<6)throw new Error('Kata sandi minimal 6 karakter');if(a!==$('#p2').value)throw new Error('Kedua kata sandi tidak sama');
+    await q(sb.auth.updateUser({password:a}));rec=false;history.replaceState(null,'',location.pathname);toast('Kata sandi berhasil diubah');boot()});
+}
+
+/* ---------- Karyawan ---------- */
+async function empView(){
+  const rows=await q(sb.from('presensi').select('*').eq('karyawan_id',me.id).order('tanggal',{ascending:false}).limit(14));
+  const t=rows.find(r=>r.tanggal===today());
+  const ko=await q(sb.from('kantor').select('id,nama'));const ln=id=>id?(ko.find(x=>x.id===id)?.nama||'-'):'-';
+  app.innerHTML=hdr()+`<div class="card"><h2>Hari ini</h2>
+  <div class="big">${t?h(t.status):'Belum presensi'}</div><div class="m">Masuk ${jam(t?.jam_masuk)} · Pulang ${jam(t?.jam_pulang)}${t?.kantor_masuk_id?' · '+h(ln(t.kantor_masuk_id)):''}</div>
+  <div class="row" style="margin-top:12px"><button id="m">Scan QR masuk</button><button id="p" class="s">Scan QR pulang</button></div>
+  <div id="reader"></div><p class="m">Izinkan akses kamera dan lokasi. Kamu harus berada di area kantor.</p></div>
+  <div class="card"><h2>Riwayat 14 hari</h2><div class="wrap"><table><tr><th>Tanggal</th><th>Status</th><th>Masuk</th><th>Pulang</th><th>Lokasi</th></tr>
+  ${rows.map(r=>`<tr><td>${r.tanggal}</td><td>${h(r.status)}</td><td>${jam(r.jam_masuk)}</td><td>${jam(r.jam_pulang)}</td><td>${h(ln(r.kantor_masuk_id))}</td></tr>`).join('')}</table></div></div>`;
+  $('#m').onclick=()=>scan('masuk');$('#p').onclick=()=>scan('pulang');
+  const pj=await q(sb.from('pengajuan').select('*').eq('karyawan_id',me.id).order('dibuat_pada',{ascending:false}).limit(10));
+  app.insertAdjacentHTML('beforeend',`<div class="card"><h2>Ajukan izin, sakit, atau koreksi</h2><select id="pj"><option value="izin">Izin</option><option value="sakit">Sakit</option><option value="koreksi_pulang">Koreksi jam pulang (lupa scan)</option></select>
+  <div class="row"><input id="pm" type="date" value="${today()}"><input id="ps" type="date" value="${today()}"></div><input id="pjam" type="time" title="Jam pulang (hanya untuk koreksi)"><input id="pal" placeholder="Alasan"><button id="pk">Kirim pengajuan</button>
+  <div class="wrap"><table>${pj.map(r=>`<tr><td>${r.jenis.replace('_',' ')}<br><span class="m">${r.tanggal_mulai}${r.tanggal_selesai!==r.tanggal_mulai?' s/d '+r.tanggal_selesai:''}</span></td><td><span class="tag">${r.status}</span></td></tr>`).join('')}</table></div></div>`);
+  $('#pk').onclick=()=>run(async()=>{const j=$('#pj').value,m=$('#pm').value,e=j==='koreksi_pulang'?m:$('#ps').value;
+    if(!m||!e)throw new Error('Isi tanggal');if(j==='koreksi_pulang'&&!$('#pjam').value)throw new Error('Isi jam pulang yang benar');
+    await q(sb.from('pengajuan').insert({karyawan_id:me.id,jenis:j,tanggal_mulai:m,tanggal_selesai:e,jam_pulang:j==='koreksi_pulang'?$('#pjam').value:null,alasan:$('#pal').value.trim()}));toast('Pengajuan terkirim');empView()});
+}
+let sc=null;
+async function scan(jenis){
+  try{
+    if(sc){try{await sc.stop()}catch{}}
+    sc=new Html5Qrcode('reader');
+    await sc.start({facingMode:'environment'},{fps:10,qrbox:240},async token=>{
+      const s=sc;sc=null;try{await s.stop()}catch{}
+      await run(async()=>{
+        toast('Membaca lokasi…');
+        const pos=await new Promise((ok,no)=>navigator.geolocation.getCurrentPosition(ok,()=>no(new Error('Lokasi GPS tidak diizinkan atau tidak tersedia')),{enableHighAccuracy:true,timeout:15000}));
+        await q(sb.rpc('catat_presensi',{p_token:token,p_lat:pos.coords.latitude,p_lng:pos.coords.longitude,p_jenis:jenis,p_perangkat:dev}));
+        toast('Presensi '+jenis+' tercatat');empView();
+      });
+    });
+  }catch(e){fail(e)}
+}
+
+/* ---------- HRD ---------- */
+let tab='hari';
+function hrdView(){
+  const T=[['hari','Hari ini'],['pj','Pengajuan'],['kar','Karyawan'],['rekap','Rekap'],['lok','Lokasi'],['qr','QR'],['shift','Shift']];
+  app.innerHTML=hdr()+`<div class="tabs">${T.map(([k,n])=>`<button class="${k===tab?'':'s'}" data-k="${k}">${n}</button>`).join('')}</div><div id="v"></div>`;
+  document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{tab=b.dataset.k;hrdView()});
+  run(()=>({hari:tHari,pj:tPj,kar:tKar,rekap:tRekap,lok:tLok,qr:tQR,shift:tShift})[tab]());
+}
+async function tHari(){
+  const [ks,ps,ko]=await Promise.all([q(sb.from('karyawan').select('id,nama,nik').eq('aktif',true).eq('peran','karyawan').order('nama')),q(sb.from('presensi').select('*').eq('tanggal',today())),q(sb.from('kantor').select('id,nama'))]);
+  const ln=id=>ko.find(x=>x.id===id)?.nama;
+  $('#v').innerHTML=`<div class="card"><h2>Presensi ${today()}</h2><div class="wrap"><table><tr><th>Nama</th><th>Status</th><th>Masuk</th><th>Pulang</th><th>Manual</th></tr>
+  ${ks.map(k=>{const p=ps.find(x=>x.karyawan_id===k.id);return`<tr><td>${h(k.nama)}<br><span class="m">${h(k.nik)}</span></td><td>${p?`<span class="tag">${h(p.status)}</span>`:'<span class="m">belum</span>'}</td><td>${jam(p?.jam_masuk)}${ln(p?.kantor_masuk_id)?'<br><span class="m">'+h(ln(p.kantor_masuk_id))+'</span>':''}</td><td>${jam(p?.jam_pulang)}${p?.kantor_pulang_id&&p.kantor_pulang_id!==p.kantor_masuk_id&&ln(p.kantor_pulang_id)?'<br><span class="m">'+h(ln(p.kantor_pulang_id))+'</span>':''}</td>
+  <td><select data-k="${k.id}" style="width:auto;margin:0"><option value="">Set…</option><option>sakit</option><option>izin</option><option>alpa</option></select></td></tr>`}).join('')}</table></div></div>`;
+  $('#v').insertAdjacentHTML('beforeend',`<div class="card"><h2>Tandai alpa otomatis</h2><p class="m">Karyawan yang belum punya catatan pada tanggal itu ditandai alpa. Hari libur dan hari non-kerja dilewati.</p><div class="row"><input id="ta" type="date" value="${today()}"><button id="al">Tandai alpa</button></div></div>`);
+  $('#al').onclick=()=>run(async()=>{const d=$('#ta').value;if(!confirm('Tandai alpa semua karyawan yang belum presensi pada '+d+'?'))return;const n=await q(sb.rpc('tandai_alpa',{p_tanggal:d}));toast(n+' karyawan ditandai alpa');tHari()});
+  document.querySelectorAll('select[data-k]').forEach(s=>s.onchange=()=>run(async()=>{
+    if(!s.value)return;const p=ps.find(x=>x.karyawan_id===s.dataset.k);const {data:{user}}=await sb.auth.getUser();
+    if(p)await q(sb.from('presensi').update({status:s.value,sumber:'manual',dicatat_oleh:user.id}).eq('id',p.id));
+    else await q(sb.from('presensi').insert({karyawan_id:s.dataset.k,tanggal:today(),status:s.value,sumber:'manual',dicatat_oleh:user.id}));
+    toast('Tersimpan');tHari();
+  }));
+}
+async function tPj(){
+  const [d,ks]=await Promise.all([q(sb.from('pengajuan').select('*').order('dibuat_pada',{ascending:false}).limit(50)),q(sb.from('karyawan').select('id,nama'))]);
+  const nm=id=>ks.find(x=>x.id===id)?.nama||'-';
+  $('#v').innerHTML=`<div class="card"><h2>Pengajuan karyawan</h2><div class="wrap"><table>${d.map(r=>`<tr><td>${h(nm(r.karyawan_id))}<br><span class="m">${r.jenis.replace('_',' ')} · ${r.tanggal_mulai}${r.tanggal_selesai!==r.tanggal_mulai?' s/d '+r.tanggal_selesai:''}${r.jam_pulang?' · '+r.jam_pulang.slice(0,5):''}<br>${h(r.alasan)}</span></td><td>${r.status==='menunggu'?`<button class="sm" data-y="${r.id}">Setujui</button> <button class="s sm" data-n="${r.id}">Tolak</button>`:`<span class="tag">${r.status}</span>`}</td></tr>`).join('')||'<tr><td class="m">Belum ada pengajuan</td></tr>'}</table></div></div>`;
+  document.querySelectorAll('[data-y],[data-n]').forEach(b=>b.onclick=()=>run(async()=>{await q(sb.rpc('putuskan_pengajuan',{p_id:b.dataset.y||b.dataset.n,p_setuju:!!b.dataset.y}));toast('Diproses');tPj()}));
+}
+async function tKar(){
+  const [ks,sh]=await Promise.all([q(sb.from('karyawan').select('*').eq('peran','karyawan').order('nama')),q(sb.from('shift').select('id,nama').eq('aktif',true))]);
+  $('#v').innerHTML=`<div id="ed"></div><div class="card"><h2>Tambah karyawan</h2><input id="n" placeholder="Nama"><input id="i" placeholder="NIK">
+  <select id="s"><option value="">Shift bawaan</option>${sh.map(x=>`<option value="${x.id}">${h(x.nama)}</option>`).join('')}</select><button id="a">Tambah</button></div>
+  <div class="card"><h2>Daftar (${ks.length})</h2><div class="wrap"><table>${ks.map(k=>`<tr><td>${h(k.nama)}<br><span class="m">${h(k.nik)} · ${h(sh.find(x=>x.id===k.shift_id)?.nama||'shift bawaan')} · ${k.user_id?'terhubung':'belum daftar'}${k.perangkat_id?' · perangkat terkunci':''}${k.aktif?'':' · nonaktif'}</span></td>
+  <td><button class="s sm" data-e="${k.id}">Ubah</button> <button class="s sm" data-t="${k.id}">${k.aktif?'Nonaktifkan':'Aktifkan'}</button> <button class="s sm" style="color:var(--e)" data-d="${k.id}">Hapus</button>${k.perangkat_id?` <button class="s sm" data-r="${k.id}">Reset perangkat</button>`:''}</td></tr>`).join('')}</table></div></div>`;
+  $('#a').onclick=()=>run(async()=>{await q(sb.from('karyawan').insert({nama:$('#n').value.trim(),nik:$('#i').value.trim(),shift_id:$('#s').value||null}));toast('Ditambahkan');tKar()});
+  document.querySelectorAll('[data-e]').forEach(b=>b.onclick=()=>{const k=ks.find(x=>x.id===b.dataset.e);
+    $('#ed').innerHTML=`<div class="card"><h2>Ubah karyawan</h2><input id="en" value="${h(k.nama)}" placeholder="Nama"><input id="ei" value="${h(k.nik)}" placeholder="NIK"><select id="es"><option value="">Shift bawaan</option>${sh.map(x=>`<option value="${x.id}"${x.id===k.shift_id?' selected':''}>${h(x.nama)}</option>`).join('')}</select><div class="row"><button id="esv">Simpan</button><button id="ebt" class="s">Batal</button></div></div>`;
+    $('#ed').scrollIntoView({behavior:'smooth'});$('#ebt').onclick=()=>{$('#ed').innerHTML=''};
+    $('#esv').onclick=()=>run(async()=>{await q(sb.from('karyawan').update({nama:$('#en').value.trim(),nik:$('#ei').value.trim(),shift_id:$('#es').value||null}).eq('id',k.id));toast('Tersimpan');tKar()})});
+  document.querySelectorAll('[data-r]').forEach(b=>b.onclick=()=>run(async()=>{await q(sb.from('karyawan').update({perangkat_id:null}).eq('id',b.dataset.r));toast('Perangkat direset, terkunci lagi saat presensi berikutnya');tKar()}));
+  document.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>run(async()=>{const k=ks.find(x=>x.id===b.dataset.d);
+    if(!confirm('Hapus '+k.nama+'? Seluruh riwayat presensinya ikut terhapus dan tidak bisa dikembalikan. Untuk sekadar menghentikan akses, pakai Nonaktifkan.'))return;
+    await q(sb.from('karyawan').delete().eq('id',k.id));toast('Dihapus');tKar()}));
+  document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>run(async()=>{const k=ks.find(x=>x.id===b.dataset.t);await q(sb.from('karyawan').update({aktif:!k.aktif}).eq('id',k.id));tKar()}));
+}
+async function rincian(bln){
+  const e=new Date(+bln.slice(0,4),+bln.slice(5),1).toLocaleDateString('sv');
+  const [ps,ks,ko,sh]=await Promise.all([q(sb.from('presensi').select('*').gte('tanggal',bln+'-01').lt('tanggal',e).order('tanggal')),q(sb.from('karyawan').select('id,nama,shift_id')),q(sb.from('kantor').select('id,nama')),q(sb.from('shift').select('id,jam_pulang').order('dibuat_pada'))]);
+  const nm=id=>ks.find(x=>x.id===id)?.nama||'-',ln=id=>ko.find(x=>x.id===id)?.nama||'-',mn=x=>x.slice(0,5).split(':').reduce((a,b)=>a*60+ +b);
+  const lem=p=>{if(!p.jam_pulang)return 0;const k=ks.find(x=>x.id===p.karyawan_id),sf=sh.find(x=>x.id===k?.shift_id)||sh[0];if(!sf)return 0;return Math.max(0,mn(new Date(p.jam_pulang).toLocaleTimeString('sv',{timeZone:'Asia/Jakarta'}))-mn(sf.jam_pulang))};
+  const rows=ps.map(p=>[p.tanggal,nm(p.karyawan_id),p.status,jam(p.jam_masuk),jam(p.jam_pulang),p.kantor_masuk_id?ln(p.kantor_masuk_id):'-',lem(p)]);
+  const per=ko.map(x=>[x.nama,ps.filter(p=>p.kantor_masuk_id===x.id).length]);
+  $('#v').insertAdjacentHTML('beforeend',`<div class="card"><h2>Per lokasi (presensi masuk)</h2><table>${per.map(r=>`<tr><td>${h(r[0])}</td><td>${r[1]}</td></tr>`).join('')}</table></div>
+  <div class="card"><h2>Rincian harian</h2><button id="csv2" class="s sm">Unduh CSV</button><div class="wrap"><table><tr><th>Tanggal</th><th>Nama</th><th>Status</th><th>Masuk</th><th>Pulang</th><th>Lokasi</th><th>Lembur (mnt)</th></tr>${rows.map(r=>`<tr>${r.map(c=>`<td>${h(c)}</td>`).join('')}</tr>`).join('')}</table></div></div>`);
+  $('#csv2').onclick=()=>{const c=x=>`"${String(x??'').replace(/"/g,'""')}"`;const t=['Tanggal,Nama,Status,Masuk,Pulang,Lokasi,Lembur menit',...rows.map(r=>r.map(c).join(','))].join('\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+t],{type:'text/csv'}));a.download=`rincian-${bln}.csv`;a.click()};
+}
+async function tRekap(){
+  const bln=window._bln||today().slice(0,7);
+  const d=await q(sb.from('rekap_bulanan').select('*').eq('bulan',bln+'-01').order('nama'));
+  $('#v').innerHTML=`<div class="card"><h2>Rekap bulanan</h2><div class="row"><input id="b" type="month" value="${bln}"><button id="csv" class="s">Unduh CSV</button></div>
+  <div class="wrap"><table><tr><th>Nama</th><th>NIK</th><th>Hadir</th><th>Telat</th><th>Sakit</th><th>Izin</th><th>Alpa</th></tr>
+  ${d.map(r=>`<tr><td>${h(r.nama)}</td><td>${h(r.nik)}</td><td>${r.hadir}</td><td>${r.terlambat}</td><td>${r.sakit}</td><td>${r.izin}</td><td>${r.alpa}</td></tr>`).join('')||'<tr><td colspan=7 class="m">Belum ada data</td></tr>'}</table></div></div>`;
+  $('#b').onchange=e=>{window._bln=e.target.value;tRekap()};
+  rincian(bln).catch(fail);
+  $('#csv').onclick=()=>{const c=s=>`"${String(s??'').replace(/"/g,'""')}"`;const t=['Nama,NIK,Hadir,Terlambat,Sakit,Izin,Alpa',...d.map(r=>[r.nama,r.nik,r.hadir,r.terlambat,r.sakit,r.izin,r.alpa].map(c).join(','))].join('\n');
+    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+t],{type:'text/csv'}));a.download=`rekap-${bln}.csv`;a.click()};
+}
+const lokForm=(p,k={})=>`<input id="${p}n" placeholder="Nama lokasi (mis. Cabang Bogor)" value="${h(k.nama||'')}"><div class="row"><input id="${p}la" type="number" step="any" placeholder="Latitude" value="${k.latitude??''}"><input id="${p}lo" type="number" step="any" placeholder="Longitude" value="${k.longitude??''}"></div><input id="${p}r" type="number" min="10" placeholder="Radius (meter)" value="${k.radius_meter??100}"><button class="s sm" id="${p}g" style="margin-bottom:10px">Pakai lokasi saya sekarang</button>`;
+function lokGps(p){$('#'+p+'g').onclick=()=>navigator.geolocation.getCurrentPosition(x=>{$('#'+p+'la').value=x.coords.latitude.toFixed(6);$('#'+p+'lo').value=x.coords.longitude.toFixed(6);toast('Titik terisi, akurasi ±'+Math.round(x.coords.accuracy)+' m')},()=>toast('Lokasi GPS tidak diizinkan atau tidak tersedia',true),{enableHighAccuracy:true,timeout:15000})}
+function lokVal(p){const la=parseFloat($('#'+p+'la').value),lo=parseFloat($('#'+p+'lo').value),r=parseInt($('#'+p+'r').value,10),n=$('#'+p+'n').value.trim();
+  if(!n)throw new Error('Nama lokasi wajib diisi');if(!(la>=-90&&la<=90)||!(lo>=-180&&lo<=180))throw new Error('Latitude atau longitude tidak valid');if(!(r>=10))throw new Error('Radius minimal 10 meter');
+  return{nama:n,latitude:la,longitude:lo,radius_meter:r}}
+async function tLok(){
+  const ko=await q(sb.from('kantor').select('*').order('dibuat_pada'));
+  $('#v').innerHTML=`<div id="ed"></div><div class="card"><h2>Tambah lokasi</h2><p class="m">Berdiri di titik lokasi lalu tekan tombol GPS, atau isi koordinat dari Google Maps.</p>${lokForm('a')}<button id="ad">Tambah lokasi</button></div>
+  <div class="card"><h2>Daftar lokasi (${ko.length})</h2>${ko.map(k=>`<div style="padding:8px 0;border-bottom:1px solid var(--b)"><b>${h(k.nama)}</b><br><span class="m">${k.latitude}, ${k.longitude} · radius ${k.radius_meter} m</span><br>
+  <a href="https://www.google.com/maps?q=${k.latitude},${k.longitude}" target="_blank" rel="noopener" class="m">Lihat di peta</a>
+  <div class="row" style="margin-top:6px;justify-content:flex-start"><button class="s sm" style="flex:none" data-e="${k.id}">Ubah</button><button class="s sm" style="flex:none;color:var(--e)" data-d="${k.id}">Hapus</button></div></div>`).join('')}</div>`;
+  lokGps('a');
+  $('#ad').onclick=()=>run(async()=>{await q(sb.from('kantor').insert(lokVal('a')));toast('Lokasi ditambahkan');tLok()});
+  document.querySelectorAll('[data-e]').forEach(b=>b.onclick=()=>{const k=ko.find(x=>x.id===b.dataset.e);
+    $('#ed').innerHTML=`<div class="card"><h2>Ubah lokasi</h2>${lokForm('e',k)}<div class="row"><button id="esv">Simpan</button><button id="ebt" class="s">Batal</button></div></div>`;
+    lokGps('e');$('#ed').scrollIntoView({behavior:'smooth'});$('#ebt').onclick=()=>{$('#ed').innerHTML=''};
+    $('#esv').onclick=()=>run(async()=>{await q(sb.from('kantor').update(lokVal('e')).eq('id',k.id));toast('Tersimpan');tLok()})});
+  document.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>run(async()=>{const k=ko.find(x=>x.id===b.dataset.d);
+    if(ko.length<=1)throw new Error('Minimal harus ada satu lokasi');
+    if(!confirm('Hapus lokasi '+k.nama+'? Semua QR yang terhubung ke lokasi ini ikut terhapus. Riwayat presensi tidak terpengaruh.'))return;
+    await q(sb.from('kantor').delete().eq('id',k.id));toast('Lokasi dihapus');tLok()}));
+}
+function printQR(b){document.querySelectorAll('.qr').forEach(e=>e.classList.remove('pp'));b.closest('.qr').classList.add('pp');print()}
+async function tQR(){
+  const [qs,ko]=await Promise.all([q(sb.from('qr_kantor').select('*').order('dibuat_pada',{ascending:false})),q(sb.from('kantor').select('id,nama,radius_meter').order('dibuat_pada'))]);
+  const opt=id=>ko.map(x=>`<option value="${x.id}"${x.id===id?' selected':''}>${h(x.nama)}</option>`).join('');
+  $('#v').innerHTML=`<div class="card"><h2>QR lokasi</h2><p class="m">Satu QR terhubung ke satu lokasi. Karyawan hanya bisa presensi jika berada dalam radius lokasi QR yang dipindai. Atur titik di tab Lokasi.</p>
+  <select id="nk">${opt()}</select><button id="n">Buat QR baru</button></div>
+  ${qs.map(x=>{const k=ko.find(y=>y.id===x.kantor_id);const g=qrcode(0,'M');g.addData(x.token);g.make();return`<div class="card qr">${g.createSvgTag(6)}<p><b>${h(k?.nama||'-')}</b> · radius ${k?.radius_meter??'-'} m · <span class="tag">${x.aktif?'aktif':'nonaktif'}</span></p>
+  <select class="np" data-l="${x.id}" style="width:auto" title="Pindahkan QR ke lokasi lain">${opt(x.kantor_id)}</select>
+  <div class="row np" style="justify-content:center"><button class="s sm" style="flex:none" data-t="${x.id}">${x.aktif?'Nonaktifkan':'Aktifkan'}</button>${x.aktif?'<button class="sm" style="flex:none" onclick="printQR(this)">Cetak</button>':''}</div></div>`}).join('')}`;
+  $('#n').onclick=()=>run(async()=>{if(!$('#nk').value)throw new Error('Buat lokasi dulu di tab Lokasi');await q(sb.from('qr_kantor').insert({kantor_id:$('#nk').value}));tQR()});
+  document.querySelectorAll('[data-l]').forEach(e=>e.onchange=()=>run(async()=>{await q(sb.from('qr_kantor').update({kantor_id:e.value}).eq('id',e.dataset.l));toast('QR dipindahkan ke lokasi baru');tQR()}));
+  document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>run(async()=>{const x=qs.find(y=>y.id===b.dataset.t);await q(sb.from('qr_kantor').update({aktif:!x.aktif}).eq('id',x.id));tQR()}));
+}
+async function tShift(){
+  const sh=await q(sb.from('shift').select('*').order('dibuat_pada'));
+  $('#v').innerHTML=`<div class="card"><h2>Shift & toleransi</h2>${sh.map(s=>`<div class="row" style="margin-bottom:10px" data-id="${s.id}"><input class="nm" value="${h(s.nama)}"><input class="jm" type="time" value="${s.jam_masuk.slice(0,5)}"><input class="jp" type="time" value="${s.jam_pulang.slice(0,5)}"><input class="tl" type="number" min="0" value="${s.toleransi_menit??0}" title="Toleransi (menit)"><input class="hk" value="${(s.hari_kerja||[1,2,3,4,5]).join(',')}" title="Hari kerja: 1=Senin ... 7=Minggu"><button class="sm sv">Simpan</button></div>`).join('')}
+  <p class="m">Urutan: nama, jam masuk, jam pulang, toleransi (menit), hari kerja (1=Senin … 7=Minggu).</p></div>
+  <div class="card"><h2>Tambah shift</h2><div class="row"><input id="nn" placeholder="Nama"><input id="nj" type="time" value="08:00"><input id="np" type="time" value="17:00"><input id="nt" type="number" value="10"></div><button id="ns">Tambah</button></div>`;
+  document.querySelectorAll('.sv').forEach(b=>b.onclick=()=>run(async()=>{const r=b.parentElement;await q(sb.from('shift').update({nama:r.querySelector('.nm').value,jam_masuk:r.querySelector('.jm').value,jam_pulang:r.querySelector('.jp').value,toleransi_menit:+r.querySelector('.tl').value,hari_kerja:r.querySelector('.hk').value.split(',').map(x=>+x.trim()).filter(x=>x>=1&&x<=7)}).eq('id',r.dataset.id));toast('Tersimpan')}));
+  const lb=await q(sb.from('hari_libur').select('*').order('tanggal',{ascending:false}).limit(30));
+  $('#v').insertAdjacentHTML('beforeend',`<div class="card"><h2>Hari libur</h2><div class="row"><input id="lt" type="date"><input id="lk" placeholder="Keterangan"><button id="la">Tambah</button></div><table>${lb.map(x=>`<tr><td>${x.tanggal}</td><td>${h(x.keterangan)}</td><td><button class="s sm" data-x="${x.tanggal}">Hapus</button></td></tr>`).join('')}</table></div>`);
+  $('#la').onclick=()=>run(async()=>{if(!$('#lt').value)throw new Error('Pilih tanggal');await q(sb.from('hari_libur').insert({tanggal:$('#lt').value,keterangan:$('#lk').value.trim()}));tShift()});
+  document.querySelectorAll('[data-x]').forEach(b=>b.onclick=()=>run(async()=>{await q(sb.from('hari_libur').delete().eq('tanggal',b.dataset.x));tShift()}));
+  $('#ns').onclick=()=>run(async()=>{await q(sb.from('shift').insert({nama:$('#nn').value.trim(),jam_masuk:$('#nj').value,jam_pulang:$('#np').value,toleransi_menit:+$('#nt').value}));tShift()});
+}
+boot().catch(fail);
+</script></body></html>
